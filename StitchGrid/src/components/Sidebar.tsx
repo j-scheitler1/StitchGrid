@@ -1,11 +1,14 @@
 import type { Design } from '../types';
 import type { Tool } from '../App';
+import type { GridEdge } from '../resize';
 import Button from './Button';
+import GridSizeField from './GridSizeField';
 import { EraserIcon, FillIcon, ResizeIcon, CheckIcon, UndoIcon, TrashIcon } from './icons';
 
 type SidebarProps = {
     design: Design | null;
-    onSidebarChange: (newX: number, newY: number, newOpacity: number) => void;
+    onGridResize: (edge: GridEdge, size: number) => void;
+    onOpacityChange: (opacity: number) => void;
     activeTool: Tool;
     onToolChange: (tool: Tool) => void;
     onRequestClear: () => void;
@@ -19,13 +22,13 @@ type SidebarProps = {
 
 const sectionTitleStyles = 'font-heading text-xs font-bold uppercase tracking-wide text-pink-400';
 const sectionStyles = 'flex flex-col gap-3 border-t border-pink-100 pt-5 first:border-t-0 first:pt-0';
-const numberInputStyles = 'w-14 rounded-xl border-2 border-purple-200 bg-white px-2 py-1.5 text-center text-sm font-semibold text-purple-900 focus:border-pink-400 focus:outline-none';
 const swatchStyles = 'h-9 w-9 shrink-0 cursor-pointer rounded-xl border-2 border-purple-200 bg-white p-0.5';
 const rowLabelStyles = 'flex items-center justify-between gap-3 text-sm text-gray-600';
 
 export default function Sidebar({
     design,
-    onSidebarChange,
+    onGridResize,
+    onOpacityChange,
     activeTool,
     onToolChange,
     onRequestClear,
@@ -69,30 +72,23 @@ export default function Sidebar({
 
             <section className={sectionStyles}>
                 <h3 className={sectionTitleStyles}>📐 Grid</h3>
-                <div className="flex items-center gap-4">
-                    <label htmlFor="x" className="flex items-center gap-2 text-sm font-medium text-gray-600">
-                        X
-                        <input
-                            type="text"
-                            id="x"
-                            value={design.grid.columns}
-                            inputMode="numeric"
-                            onChange={(e) => onSidebarChange(Number(e.target.value), design.grid.rows, design.opacity)}
-                            className={numberInputStyles}
-                        />
-                    </label>
-                    <label htmlFor="y" className="flex items-center gap-2 text-sm font-medium text-gray-600">
-                        Y
-                        <input
-                            type="text"
-                            id="y"
-                            value={design.grid.rows}
-                            inputMode="numeric"
-                            onChange={(e) => onSidebarChange(design.grid.columns, Number(e.target.value), design.opacity)}
-                            className={numberInputStyles}
-                        />
-                    </label>
-                </div>
+                {/* Keyed by design so a half-typed size can't carry over to another one. */}
+                <GridSizeField
+                    key={`columns-${design.id}`}
+                    label="Columns"
+                    value={design.grid.columns}
+                    edges={['left', 'right']}
+                    defaultEdge="right"
+                    onResize={onGridResize}
+                />
+                <GridSizeField
+                    key={`rows-${design.id}`}
+                    label="Rows"
+                    value={design.grid.rows}
+                    edges={['top', 'bottom']}
+                    defaultEdge="top"
+                    onResize={onGridResize}
+                />
                 <label htmlFor="grid-line-color" className={rowLabelStyles}>
                     Line Color
                     <input
@@ -124,7 +120,7 @@ export default function Sidebar({
                             min="0"
                             max="100"
                             value={design.opacity}
-                            onChange={(e) => onSidebarChange(design.grid.columns, design.grid.rows, Number(e.target.value))}
+                            onChange={(e) => onOpacityChange(Number(e.target.value))}
                             className="w-full accent-pink-500"
                         />
                     </label>

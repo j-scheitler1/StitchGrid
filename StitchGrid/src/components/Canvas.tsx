@@ -1,7 +1,9 @@
 import { useRef, useEffect, useState } from 'react'
-import { MIN_PHOTO_SCALE, MAX_PHOTO_SCALE } from '../types';
+import { CELL_SIZE, MIN_PHOTO_SCALE, MAX_PHOTO_SCALE } from '../types';
 import type { Design } from '../types';
 import type { Tool } from '../App';
+import type { RotateDirection } from '../rotate';
+import { RotateLeftIcon, RotateRightIcon } from './icons';
 
 type CanvasProps = {
     design: Design | null;
@@ -11,9 +13,9 @@ type CanvasProps = {
     onCellFill: (index: number) => void;
     onCellErase: (index: number) => void;
     onPaintStart: () => void;
+    onRotate: (direction: RotateDirection, photoSize: { width: number; height: number } | null) => void;
 }
 
-const CELLSIZE = 10; // size of each cell in pixels
 const HANDLE_SIZE = 14; // size of the photo's resize handle, in canvas pixels
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 20;
@@ -59,7 +61,7 @@ type DragState = {
     startScale: number;
 };
 
-export default function Canvas({ design, onGridTransformChange, onPhotoScaleChange, activeTool, onCellFill, onCellErase, onPaintStart }: CanvasProps) {
+export default function Canvas({ design, onGridTransformChange, onPhotoScaleChange, activeTool, onCellFill, onCellErase, onPaintStart, onRotate }: CanvasProps) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const dragRef = useRef<DragState | null>(null);
@@ -75,9 +77,10 @@ export default function Canvas({ design, onGridTransformChange, onPhotoScaleChan
     // The view-zoom-only cell size, used as a stable reference for the photo's
     // cover size and the grid's default footprint - independent of the grid's
     // own drag/resize transform, so repositioning the grid doesn't move the photo.
-    const nominalCellSize = CELLSIZE * scale;
-    const nominalGridWidth = (design?.grid.columns ?? 0) * nominalCellSize;
-    const nominalGridHeight = (design?.grid.rows ?? 0) * nominalCellSize;
+    const nominalCellSize = CELL_SIZE * scale;
+    const coverGrid = design?.photo?.coverGrid ?? design?.grid;
+    const coverWidth = (coverGrid?.columns ?? 0) * nominalCellSize;
+    const coverHeight = (coverGrid?.rows ?? 0) * nominalCellSize;
 
     // The grid's actual on-screen size/position, draggable and resizable by the user.
     const effectiveCellSize = nominalCellSize * gridScale;
@@ -91,9 +94,14 @@ export default function Canvas({ design, onGridTransformChange, onPhotoScaleChan
     const getPhotoRect = (): Rect | null => {
         if (!design?.photo || !photoImage) return null;
 
-        const cover = Math.max(nominalGridWidth / photoImage.width, nominalGridHeight / photoImage.height);
-        const width = photoImage.width * cover * design.photo.scale;
-        const height = photoImage.height * cover * design.photo.scale;
+        // A quarter turn puts the photo on its side, swapping its dimensions.
+        const isSideways = (design.photo.rotation ?? 0) % 2 === 1;
+        const photoWidth = isSideways ? photoImage.height : photoImage.width;
+        const photoHeight = isSideways ? photoImage.width : photoImage.height;
+
+        const cover = Math.max(coverWidth / photoWidth, coverHeight / photoHeight);
+        const width = photoWidth * cover * design.photo.scale;
+        const height = photoHeight * cover * design.photo.scale;
         // Anchored to the grid's top-left corner (plus any offset), so
         // growing the scale extends the photo down and to the right instead
         // of expanding it from the center.
@@ -165,7 +173,15 @@ export default function Canvas({ design, onGridTransformChange, onPhotoScaleChan
 
         ctx.save();
         ctx.globalAlpha = design.opacity / 100;
-        ctx.drawImage(photoImage, originX + photoRect.left, originY + photoRect.top, photoRect.width, photoRect.height);
+        // Rotate around the photo's center; its own (unrotated) width/height
+        // are the rect's swapped back when it's on its side.
+        const rotation = design.photo.rotation ?? 0;
+        const isSideways = rotation % 2 === 1;
+        const width = isSideways ? photoRect.height : photoRect.width;
+        const height = isSideways ? photoRect.width : photoRect.height;
+        ctx.translate(originX + photoRect.left + photoRect.width / 2, originY + photoRect.top + photoRect.height / 2);
+        ctx.rotate(rotation * Math.PI / 2);
+        ctx.drawImage(photoImage, -width / 2, -height / 2, width, height);
         ctx.restore();
     }
 
@@ -391,6 +407,10 @@ export default function Canvas({ design, onGridTransformChange, onPhotoScaleChan
     const handleZoomOut = () => setScale(prev => Math.max(prev / ZOOM_STEP, MIN_ZOOM));
     const handleZoomReset = () => setScale(1);
 
+    const handleRotate = (direction: RotateDirection) => {
+        onRotate(direction, photoRect && { width: photoRect.width / scale, height: photoRect.height / scale });
+    }
+
     useEffect(() => {
         if (!photoData) {
             setPhotoImage(null);
@@ -443,6 +463,25 @@ export default function Canvas({ design, onGridTransformChange, onPhotoScaleChan
                 />
             </div>
             <div className="absolute top-4 right-4 z-10 flex items-center gap-1 rounded-full border-2 border-pink-100 bg-white/90 px-2 py-1 shadow-md shadow-pink-100 backdrop-blur-sm">
+                <button
+                    type="button"
+                    onClick={() => handleRotate('left')}
+                    aria-label="Rotate left"
+                    title="Rotate left"
+                    className="flex h-7 w-7 items-center justify-center rounded-full text-purple-500 transition-colors hover:bg-pink-50"
+                >
+                    <RotateLeftIcon />
+                </button>
+                <button
+                    type="button"
+                    onClick={() => handleRotate('right')}
+                    aria-label="Rotate right"
+                    title="Rotate right"
+                    className="flex h-7 w-7 items-center justify-center rounded-full text-purple-500 transition-colors hover:bg-pink-50"
+                >
+                    <RotateRightIcon />
+                </button>
+                <span className="mx-1 h-5 w-px bg-pink-200" aria-hidden="true" />
                 <button
                     type="button"
                     onClick={handleZoomOut}
