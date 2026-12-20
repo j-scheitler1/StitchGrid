@@ -1,8 +1,12 @@
 import { useState, useEffect } from 'react'
 
 import { DEFAULT_CELL_COLOR, DEFAULT_GRID_LINE_COLOR, createDefaultCells, createDesignId, computeCellNumbers } from './types.ts';
-import type { Design, Cell } from './types.ts';
+import type { Design } from './types.ts';
 import { saveDesign, loadCurrentDesign, clearCurrentDesign, deleteDesign } from './storage.ts';
+import { resizeDesign, countLostCells } from './resize.ts';
+import type { GridEdge } from './resize.ts';
+import { rotateDesign } from './rotate.ts';
+import type { RotateDirection } from './rotate.ts';
 
 import Header from './components/Header';
 import Canvas from './components/Canvas';
@@ -15,27 +19,6 @@ export type Tool = 'filler' | 'eraser' | 'resize' | null;
 const DEFAULT_FILL_COLOR = '#000000';
 const HISTORY_LIMIT = 50;
 const AUTOSAVE_DELAY_MS = 300;
-
-// Remaps a row-major cell array onto a new grid size, keeping existing
-// colors for cells that still exist and padding new ones with the default.
-// Numbers are always recomputed, since they depend on color runs within
-// each row and the row count/direction both just changed.
-const resizeGridCells = (cells: Cell[], oldRows: number, oldColumns: number, newRows: number, newColumns: number): Cell[] => {
-  const resized = Array.from({ length: newRows * newColumns }, (_, i) => {
-    const row = Math.floor(i / newColumns);
-    const col = i % newColumns;
-
-    if (row < oldRows && col < oldColumns) {
-      const existing = cells[(row * oldColumns) + col];
-      if (existing) return { color: existing.color, number: 0 };
-    }
-
-    return { color: DEFAULT_CELL_COLOR, number: 0 };
-  });
-
-  const numbers = computeCellNumbers(resized, newRows, newColumns);
-  return resized.map((cell, i) => ({ ...cell, number: numbers[i] }));
-};
 
 // A factory, not a constant: every call needs its own fresh id, including
 // when one replaces a design the user just deleted out from under it.
@@ -64,6 +47,8 @@ function App() {
   const [history, setHistory] = useState<Design[]>([]);
   const [activeTool, setActiveTool] = useState<Tool>(null);
   const [fillColor, setFillColor] = useState(DEFAULT_FILL_COLOR);
+  // A resize that would cut off filled-in squares, waiting on confirmation.
+  const [pendingResize, setPendingResize] = useState<Design | null>(null);
   const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false);
 
   // Autosaves to the browser's design library as you work, the way
@@ -94,33 +79,29 @@ function App() {
     setDesign(previous);
   }
 
-  const handleSidebarChange = (newX: number, newY: number, newOpacity: number) => {
+  const applyResize = (resized: Design) => {
+    if (design) pushHistory(design);
+    setDesign(resized);
+    setPendingResize(null);
+  }
+
+  const handleGridResize = (edge: GridEdge, size: number) => {
     if (design === undefined || design === null) {
       return;
     }
-    // Keep at least 1 column/row even if the input is temporarily empty/invalid.
-    const columns = Math.max(1, Math.floor(newX) || design.grid.columns);
-    const rows = Math.max(1, Math.floor(newY) || design.grid.rows);
+    const resized = resizeDesign(design, edge, size);
+    if (resized === design) return;
 
-    // This handler also fires for the opacity slider (same callback, columns/
-    // rows unchanged) - only snapshot when the grid itself is actually resized.
-    if (columns !== design.grid.columns || rows !== design.grid.rows) {
-      pushHistory(design);
+    // Only interrupt when filled-in squares would actually be cut off.
+    if (countLostCells(design, resized) > 0) setPendingResize(resized);
+    else applyResize(resized);
+  }
+
+  const handleOpacityChange = (opacity: number) => {
+    if (design === undefined || design === null) {
+      return;
     }
-
-    setDesign({
-      ...design,
-      grid: {
-        ...design.grid,
-        columns,
-        rows,
-        cells: resizeGridCells(design.grid.cells, design.grid.rows, design.grid.columns, rows, columns),
-        // Shrinking the grid below the number of completed rows would make
-        // "completed" cover more than exists.
-        completedRows: Math.min(design.grid.completedRows, rows),
-      },
-      opacity: newOpacity,
-    });
+    setDesign({ ...design, opacity });
   }
 
   const handlePhotoScaleChange = (newScale: number) => {
@@ -208,6 +189,14 @@ function App() {
     });
   }
 
+  const handleRotate = (direction: RotateDirection, photoSize: { width: number; height: number } | null) => {
+    if (design === undefined || design === null) {
+      return;
+    }
+    pushHistory(design);
+    setDesign(rotateDesign(design, direction, photoSize));
+  }
+
   const handleRequestClear = () => setIsClearConfirmOpen(true);
 
   const handleConfirmClear = () => {
@@ -270,7 +259,8 @@ function App() {
       <div className="flex flex-1 overflow-hidden">
         <Sidebar
           design={design}
-          onSidebarChange={handleSidebarChange}
+          onGridResize={handleGridResize}
+          onOpacityChange={handleOpacityChange}
           activeTool={activeTool}
           onToolChange={handleToolChange}
           onRequestClear={handleRequestClear}
@@ -289,6 +279,7 @@ function App() {
           onCellFill={handleCellFill}
           onCellErase={handleCellErase}
           onPaintStart={handlePaintStart}
+          onRotate={handleRotate}
         />
         {
           isModalOpen &&
@@ -299,6 +290,16 @@ function App() {
             onSaveDesign={setDesign}
             onDeleteDesign={handleDeleteDesign}
             onClose={() => setIsModalOpen(false)} />
+        }
+        {
+          design && pendingResize &&
+          <ConfirmDialog
+            title="Cut off filled-in squares?"
+            message={`Making the grid this size removes ${countLostCells(design, pendingResize)} filled-in square(s). You can bring them back with Undo until you close or reload the page.`}
+            confirmLabel="Resize"
+            onConfirm={() => applyResize(pendingResize)}
+            onCancel={() => setPendingResize(null)}
+          />
         }
         {
           isClearConfirmOpen &&

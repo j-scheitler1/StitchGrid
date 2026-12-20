@@ -1,5 +1,7 @@
 export const DEFAULT_CELL_COLOR = '#ffffff';
 export const DEFAULT_GRID_LINE_COLOR = '#000000';
+export const CELL_SIZE = 10; // size of each cell in pixels at 100% zoom
+export const MAX_GRID_SIZE = 200; // most columns or rows a grid can have
 export const MIN_PHOTO_SCALE = 0.2;
 export const MAX_PHOTO_SCALE = 4;
 
@@ -44,6 +46,9 @@ export const createDefaultCells = (rows: number, columns: number): Cell[] => {
     return cells.map((cell, i) => ({ ...cell, number: numbers[i] }));
 };
 
+// Clockwise 90-degree turns from the original orientation.
+export type QuarterTurns = 0 | 1 | 2 | 3;
+
 export type Grid = {
     rows: number;
     columns: number;
@@ -63,6 +68,11 @@ export type Grid = {
     // Color of the grid lines, user-adjustable so they can be made to
     // contrast with whatever colors fill the cells.
     lineColor: string;
+    // How far the design has been turned, and the completedRows last seen in
+    // each orientation. Both optional: designs saved before rotation existed
+    // don't have them.
+    rotation?: QuarterTurns;
+    progressByRotation?: Partial<Record<QuarterTurns, number>>;
 }
 
 export type Photo = {
@@ -73,6 +83,14 @@ export type Photo = {
         x: number;
         y: number;
     }
+    // Applied when drawing; data stays as uploaded. Missing means unrotated.
+    rotation?: QuarterTurns;
+    // The grid size the photo is fitted to, set once the grid is resized so
+    // the photo stays put. Missing means the grid's current size.
+    coverGrid?: {
+        columns: number;
+        rows: number;
+    };
 }
 
 export type Design = {

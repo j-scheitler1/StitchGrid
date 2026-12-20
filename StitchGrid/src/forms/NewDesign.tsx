@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import Button from '../components/Button';
-import { createDefaultCells, createDesignId, DEFAULT_GRID_LINE_COLOR } from '../types';
+import { createDefaultCells, createDesignId, DEFAULT_GRID_LINE_COLOR, MAX_GRID_SIZE } from '../types';
 import type { Design } from '../types';
 
 type NewDesignProps = {
@@ -76,7 +76,7 @@ export default function NewDesign({ setDesign }: NewDesignProps) {
                                 type="number"
                                 required
                                 min={1}
-                                max={200}
+                                max={MAX_GRID_SIZE}
                                 value={columns}
                                 onChange={(e) => setColumns(Number(e.target.value))}
                                 className={inputStyles}
@@ -88,7 +88,7 @@ export default function NewDesign({ setDesign }: NewDesignProps) {
                                 type="number"
                                 required
                                 min={1}
-                                max={200}
+                                max={MAX_GRID_SIZE}
                                 value={rows}
                                 onChange={(e) => setRows(Number(e.target.value))}
                                 className={inputStyles}
